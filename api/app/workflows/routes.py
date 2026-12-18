@@ -12,7 +12,7 @@ from app.workflows.generator import (
     GenerationFailed,
     UnsupportedRequest,
     generate_workflow,
-    get_anthropic_client,
+    get_llm_client,
 )
 from app.workflows.hashing import step_hashes
 from app.workflows.schema import WorkflowDefinition, validate_workflow
@@ -63,7 +63,7 @@ class GenerateIn(BaseModel):
 
 
 @router.post("/generate")
-def generate(body: GenerateIn, user: User = Depends(get_current_user), client=Depends(get_anthropic_client)):
+def generate(body: GenerateIn, user: User = Depends(get_current_user), client=Depends(get_llm_client)):
     """Returns a draft definition; nothing is saved until the user POSTs it to /workflows."""
     try:
         return {"definition": generate_workflow(body.prompt, client).model_dump()}

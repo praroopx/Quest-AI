@@ -1,10 +1,11 @@
-import anthropic
+from typing import Any
+
+from fastapi import HTTPException
+from google import genai
 from pydantic import BaseModel
 
 from app.config import get_settings
 from app.workflows.schema import WorkflowDefinition, validate_workflow
-
-MODEL = "claude-opus-5-5"
 
 SYSTEM_PROMPT = """You turn a plain-English automation request into a Quest-AI workflow.
 
@@ -48,41 +49,66 @@ class GenerationFailed(Exception):
         self.errors = errors
 
 
-def get_anthropic_client() -> anthropic.Anthropic:
-    key = get_settings().anthropic_api_key
-    # No key: the SDK falls back to ANTHROPIC_API_KEY or an `ant auth login` profile.
-    return anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+def get_llm_client() -> genai.Client:
+    key = get_settings().gemini_api_key
+    if not key:
+        raise HTTPException(503, "AI generation is unavailable: GEMINI_API_KEY is not set on the server.")
+    return genai.Client(api_key=key)
 
 
-def _ask(client, messages: list[dict]) -> GenerationResult:
-    response = client.beta.messages.parse(
-        model=MODEL,
-        max_tokens=16000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-        system=SYSTEM_PROMPT,
-        messages=messages,
-        output_format=GenerationResult,
+def _gemini_safe(node: Any) -> Any:
+    """Gemini accepts a subset of JSON Schema: no oneOf/discriminator/const, so rewrite them."""
+    if isinstance(node, list):
+        return [_gemini_safe(n) for n in node]
+    if not isinstance(node, dict):
+        return node
+    out = {}
+    for key, value in node.items():
+        if key == "discriminator":
+            continue
+        if key == "const":
+            out["enum"] = [value]
+        else:
+            out["anyOf" if key == "oneOf" else key] = _gemini_safe(value)
+    return out
+
+
+def gemini_schema() -> dict:
+    return _gemini_safe(GenerationResult.model_json_schema())
+
+
+def _ask(client, contents: list[dict]) -> GenerationResult:
+    response = client.models.generate_content(
+        model=get_settings().gemini_model,
+        contents=contents,
+        config={
+            "system_instruction": SYSTEM_PROMPT,
+            "response_mime_type": "application/json",
+            "response_json_schema": gemini_schema(),
+        },
     )
-    if response.stop_reason == "refusal":
-        raise GenerationFailed(["The request was declined."])
-    return response.parsed_output
+    if not response.text:  # blocked by safety filters or empty
+        raise GenerationFailed(["The model returned no workflow. Try rephrasing."])
+    try:
+        return GenerationResult.model_validate_json(response.text)
+    except ValueError as e:
+        raise GenerationFailed([f"The model returned an invalid workflow: {e}"])
 
 
 def generate_workflow(prompt: str, client) -> WorkflowDefinition:
-    """Ask Claude for a workflow; if it breaks our rules, show it the errors and ask once more."""
-    messages = [{"role": "user", "content": prompt}]
+    """Ask Gemini for a workflow; if it breaks our rules, show it the errors and ask once more."""
+    contents = [{"role": "user", "parts": [{"text": prompt}]}]
     errors: list[str] = []
     for _ in range(2):
-        result = _ask(client, messages)
+        result = _ask(client, contents)
         if result.workflow is None:
             raise UnsupportedRequest(result.unsupported_reason or "That automation isn't supported yet.")
         errors = validate_workflow(result.workflow)
         if not errors:
             return result.workflow
-        messages += [
-            {"role": "assistant", "content": result.model_dump_json()},
-            {"role": "user", "content": "That workflow has errors. Fix them and return the whole workflow again:\n- "
-                                        + "\n- ".join(errors)},
+        contents += [
+            {"role": "model", "parts": [{"text": result.model_dump_json()}]},
+            {"role": "user", "parts": [{"text": "That workflow has errors. Fix them and return the whole workflow again:\n- "
+                                                + "\n- ".join(errors)}]},
         ]
     raise GenerationFailed(errors)

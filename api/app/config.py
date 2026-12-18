@@ -8,7 +8,8 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://quest:dev@localhost:5442/app"
     api_jwt_secret: str
-    anthropic_api_key: str | None = None
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.8-flash"
 
 
 @lru_cache

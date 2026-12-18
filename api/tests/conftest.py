@@ -67,25 +67,26 @@ def auth_b():
 
 
 class FakeClient:
-    """Stands in for anthropic.Anthropic: returns queued GenerationResults from .beta.messages.parse."""
+    """Stands in for google.genai.Client: .models.generate_content returns queued results as JSON text."""
 
     def __init__(self, results=None):
         self.results = list(results or [])
         self.calls = []
-        self.beta = SimpleNamespace(messages=SimpleNamespace(parse=self._parse))
+        self.models = SimpleNamespace(generate_content=self._generate)
 
     def queue(self, result):
         self.results.append(result)
 
-    def _parse(self, **kw):
+    def _generate(self, **kw):
         self.calls.append(kw)
-        return SimpleNamespace(parsed_output=self.results.pop(0), stop_reason="end_turn")
+        r = self.results.pop(0)
+        return SimpleNamespace(text=None if r is None else r.model_dump_json())
 
 
 @pytest.fixture
-def fake_claude(client):
-    from app.workflows.generator import get_anthropic_client
+def fake_llm(client):
+    from app.workflows.generator import get_llm_client
 
     fake = FakeClient()
-    client.app.dependency_overrides[get_anthropic_client] = lambda: fake
+    client.app.dependency_overrides[get_llm_client] = lambda: fake
     return fake

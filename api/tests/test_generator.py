@@ -1,6 +1,8 @@
 import pytest
 
-from app.workflows.generator import GenerationFailed, GenerationResult, generate_workflow
+import json
+
+from app.workflows.generator import GenerationFailed, GenerationResult, gemini_schema, generate_workflow
 from app.workflows.schema import WorkflowDefinition
 from tests.conftest import FakeClient
 
@@ -14,14 +16,14 @@ FWD = GenerationResult(workflow=WorkflowDefinition(name="w", steps=[
 def test_returns_valid_workflow():
     fake = FakeClient([GOOD])
     assert generate_workflow("ping slack on webhook", fake).name == "w"
-    assert fake.calls[0]["model"] == "claude-opus-5-5"
+    assert fake.calls[0]["model"] == "gemini-3.8-flash"
 
 
 def test_retries_once_with_errors_then_succeeds():
     fake = FakeClient([FWD, GOOD])
     generate_workflow("x", fake)
     assert len(fake.calls) == 2
-    assert "refers to a step that hasn't run yet" in str(fake.calls[1]["messages"])
+    assert "refers to a step that hasn't run yet" in str(fake.calls[1]["contents"])
 
 
 def test_fails_after_second_invalid():
@@ -29,19 +31,37 @@ def test_fails_after_second_invalid():
         generate_workflow("x", FakeClient([FWD, FWD]))
 
 
-def test_generate_endpoint_returns_definition(client, auth_a, fake_claude):
-    fake_claude.queue(GOOD)
+def test_generate_endpoint_returns_definition(client, auth_a, fake_llm):
+    fake_llm.queue(GOOD)
     r = client.post("/workflows/generate", json={"prompt": "ping slack"}, headers=auth_a)
     assert r.status_code == 200 and r.json()["definition"]["name"] == "w"
 
 
-def test_unsupported_request_endpoint(client, auth_a, fake_claude):  # Review Focus 4
-    fake_claude.queue(GenerationResult(
+def test_unsupported_request_endpoint(client, auth_a, fake_llm):  # Review Focus 4
+    fake_llm.queue(GenerationResult(
         workflow=None, unsupported_reason="Reading your Gmail inbox isn't supported yet."))
     r = client.post("/workflows/generate", json={"prompt": "read my gmail inbox"}, headers=auth_a)
     assert r.status_code == 422 and "Gmail" in r.json()["detail"]
 
 
-def test_prompt_too_long(client, auth_a):
+def test_prompt_too_long(client, auth_a, fake_llm):
     r = client.post("/workflows/generate", json={"prompt": "a" * 2001}, headers=auth_a)
     assert r.status_code == 422
+
+
+def test_empty_response_fails_cleanly():
+    with pytest.raises(GenerationFailed):
+        generate_workflow("x", FakeClient([None]))
+
+
+def test_schema_uses_only_gemini_safe_keywords():
+    text = json.dumps(gemini_schema())
+    assert "oneOf" not in text and "discriminator" not in text and '"const"' not in text
+    assert "anyOf" in text and '"enum": ["webhook"]' in text
+
+
+def test_missing_api_key_returns_503(client, auth_a, monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "gemini_api_key", None)
+    r = client.post("/workflows/generate", json={"prompt": "ping slack"}, headers=auth_a)
+    assert r.status_code == 503 and "GEMINI_API_KEY" in r.json()["detail"]
