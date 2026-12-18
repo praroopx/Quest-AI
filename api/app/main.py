@@ -1,4 +1,7 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
+
+from app.auth import get_current_user
+from app.models import User
 
 
 def create_app() -> FastAPI:
@@ -7,6 +10,10 @@ def create_app() -> FastAPI:
     @app.get("/health")
     def health() -> dict:
         return {"ok": True}
+
+    @app.get("/me")
+    def me(user: User = Depends(get_current_user)) -> dict:
+        return {"email": user.email}
 
     return app
 

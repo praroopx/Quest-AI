@@ -1,4 +1,7 @@
 import os
+from datetime import datetime, timedelta, timezone
+
+import jwt
 
 import pytest
 from fastapi.testclient import TestClient
@@ -45,3 +48,8 @@ def client(db):
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
     return TestClient(app)
+
+
+def make_token(email, *, secret=None, exp_delta=timedelta(minutes=5), name=None):
+    claims = {"email": email, "name": name, "exp": datetime.now(timezone.utc) + exp_delta}
+    return jwt.encode(claims, secret or os.environ["API_JWT_SECRET"], algorithm="HS256")
