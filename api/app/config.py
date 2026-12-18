@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     # Any OpenAI-compatible endpoint: Gemini or OpenRouter (see .env.example).
     llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     llm_api_key: str | None = None
-    llm_model: str = "gemini-4-hydrogen"
+    llm_model: str = "gemini-3.8-flash"
 
     @field_validator("api_jwt_secret")
     @classmethod

@@ -20,7 +20,7 @@
 - A workflow has 2–10 steps. Step index 0 is the only trigger (`webhook` or `schedule`); action steps are indexes 1..9 and are referenced as `steps.N`.
 - Workflow definitions never contain secret values. Slack blocks reference a secret by name.
 - Generator prompt: 1–2000 characters.
-- LLM: any OpenAI-compatible endpoint via the OpenAI SDK, set by `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`. Default Gemini (`gemini-4-hydrogen`); OpenRouter also works. Changed from Claude on 2026-12-18 to match the keys the user has. Task 6 code below shows the original Claude version.
+- LLM: any OpenAI-compatible endpoint via the OpenAI SDK, set by `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`. Default Gemini (`gemini-3.8-flash`); OpenRouter also works. Changed from Claude on 2026-12-18 to match the keys the user has. Task 6 code below shows the original Claude version.
 - Another user's workflow returns **404**, never 403.
 - Every save of a workflow creates a new immutable version; versions start at 1.
 
