@@ -47,3 +47,9 @@ def test_unknown_root_rejected(bad):  # Review Focus 2
 def test_invalid_cron_raises():
     with pytest.raises(ValidationError):
         wf({"type": "schedule", "cron": "every day"}, {"type": "ai", "prompt": "x"})
+
+
+@pytest.mark.parametrize("bad", ["https://hooks.slack.com/services/T/B/XYZ", "slack billing", ""])
+def test_slack_secret_must_be_a_name(bad):  # review I3
+    with pytest.raises(ValidationError):
+        wf(HOOK, {"type": "slack", "secret": bad, "text": "hi"})

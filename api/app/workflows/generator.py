@@ -1,7 +1,9 @@
 from typing import Any
 
 from fastapi import HTTPException
+import openai
 from openai import OpenAI
+from pydantic import ValidationError
 from pydantic import BaseModel
 
 from app.config import get_settings
@@ -43,6 +45,14 @@ class UnsupportedRequest(Exception):
         self.reason = reason
 
 
+class InvalidReply(Exception):
+    """The model's JSON didn't match the schema (e.g. an invented block type). Worth one retry."""
+
+
+class ProviderUnavailable(Exception):
+    pass
+
+
 class GenerationFailed(Exception):
     def __init__(self, errors: list[str]):
         super().__init__("; ".join(errors))
@@ -53,7 +63,7 @@ def get_llm_client() -> OpenAI:
     settings = get_settings()
     if not settings.llm_api_key:
         raise HTTPException(503, "AI generation is unavailable: LLM_API_KEY is not set on the server.")
-    return OpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key)
+    return OpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key, timeout=60, max_retries=1)
 
 
 def _portable(node: Any) -> Any:
@@ -83,22 +93,25 @@ def _ask(client, messages: list[dict]) -> GenerationResult:
     if "openrouter.ai" in settings.llm_base_url:
         # Only route to OpenRouter providers that honour response_format.
         extra["extra_body"] = {"provider": {"require_parameters": True}}
-    response = client.chat.completions.create(
-        model=settings.llm_model,
-        messages=[{"role": "system", "content": SYSTEM_PROMPT}, *messages],
-        response_format={
-            "type": "json_schema",
-            "json_schema": {"name": "generation_result", "strict": False, "schema": llm_schema()},
-        },
-        **extra,
-    )
-    content = response.choices[0].message.content
+    try:
+        response = client.chat.completions.create(
+            model=settings.llm_model,
+            messages=[{"role": "system", "content": SYSTEM_PROMPT}, *messages],
+            response_format={
+                "type": "json_schema",
+                "json_schema": {"name": "generation_result", "strict": False, "schema": llm_schema()},
+            },
+            **extra,
+        )
+    except openai.APIError as e:
+        raise ProviderUnavailable(type(e).__name__) from e
+    content = response.choices[0].message.content if response.choices else None
     if not content:
         raise GenerationFailed(["The model returned no workflow. Try rephrasing."])
     try:
         return GenerationResult.model_validate_json(content)
-    except ValueError as e:
-        raise GenerationFailed([f"The model returned an invalid workflow: {e}"])
+    except ValidationError as e:
+        raise InvalidReply(content, e) from e
 
 
 def generate_workflow(prompt: str, client) -> WorkflowDefinition:
@@ -106,7 +119,17 @@ def generate_workflow(prompt: str, client) -> WorkflowDefinition:
     messages = [{"role": "user", "content": prompt}]
     errors: list[str] = []
     for _ in range(2):
-        result = _ask(client, messages)
+        try:
+            result = _ask(client, messages)
+        except InvalidReply as e:
+            reply, err = e.args
+            errors = ["The AI produced a workflow Quest-AI can't run. Try rephrasing."]
+            messages += [
+                {"role": "assistant", "content": reply},
+                {"role": "user", "content": "That reply doesn't match the schema. Use only the listed block types "
+                                            f"and fields, and return the whole result again. Errors:\n{err}"},
+            ]
+            continue
         if result.workflow is None:
             raise UnsupportedRequest(result.unsupported_reason or "That automation isn't supported yet.")
         errors = validate_workflow(result.workflow)

@@ -45,7 +45,9 @@ class EmailStep(BaseModel):
 
 class SlackStep(BaseModel):
     type: Literal["slack"] = "slack"
-    secret: str = Field(description="Name of the stored secret holding the Slack webhook URL")
+    # A secret's NAME, never its value: definitions are stored in every version and sent to the browser.
+    secret: str = Field(pattern=r"^[A-Z][A-Z0-9_]{0,63}$",
+                        description="Name of the stored secret holding the Slack webhook URL")
     text: str
 
 

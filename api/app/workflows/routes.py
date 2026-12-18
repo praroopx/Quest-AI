@@ -10,6 +10,7 @@ from app.db import get_db
 from app.models import User, Workflow, WorkflowVersion
 from app.workflows.generator import (
     GenerationFailed,
+    ProviderUnavailable,
     UnsupportedRequest,
     generate_workflow,
     get_llm_client,
@@ -71,6 +72,8 @@ def generate(body: GenerateIn, user: User = Depends(get_current_user), client=De
         raise HTTPException(422, e.reason)
     except GenerationFailed as e:
         raise HTTPException(502, e.errors)
+    except ProviderUnavailable as e:
+        raise HTTPException(502, f"AI provider unavailable ({e}). Try again in a minute.")
 
 
 @router.get("")

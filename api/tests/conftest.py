@@ -81,7 +81,9 @@ class FakeClient:
     def _create(self, **kw):
         self.calls.append(kw)
         r = self.results.pop(0)
-        content = None if r is None else r.model_dump_json()
+        if isinstance(r, Exception):
+            raise r
+        content = r if r is None or isinstance(r, str) else r.model_dump_json()
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
 

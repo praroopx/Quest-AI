@@ -79,3 +79,36 @@ def test_openrouter_only_options_sent_only_to_openrouter(monkeypatch):
     fake = FakeClient([GOOD])
     generate_workflow("x", fake)
     assert "extra_body" not in fake.calls[0]
+
+
+BAD_BLOCK = '{"workflow": {"name": "w", "steps": [{"type": "webhook"}, {"type": "gmail_read"}]}, "unsupported_reason": null}'
+
+
+def test_schema_invalid_reply_is_retried():  # review I1
+    fake = FakeClient([BAD_BLOCK, GOOD])
+    assert generate_workflow("x", fake).name == "w"
+    assert len(fake.calls) == 2
+    assert "gmail_read" in str(fake.calls[1]["messages"])
+
+
+def test_schema_invalid_twice_gives_readable_error():  # review I1
+    with pytest.raises(GenerationFailed) as e:
+        generate_workflow("x", FakeClient([BAD_BLOCK, BAD_BLOCK]))
+    assert e.value.errors == ["The AI produced a workflow Quest-AI can't run. Try rephrasing."]
+
+
+def test_provider_error_returns_502(client, auth_a, fake_llm):  # review I2
+    import httpx
+    import openai
+    req = httpx.Request("POST", "https://llm.example/v1/chat/completions")
+    fake_llm.queue(openai.RateLimitError("quota", response=httpx.Response(429, request=req), body=None))
+    r = client.post("/workflows/generate", json={"prompt": "ping slack"}, headers=auth_a)
+    assert r.status_code == 502 and r.json()["detail"].startswith("AI provider unavailable")
+
+
+def test_client_has_bounded_timeout(monkeypatch):  # review I2
+    from app.config import get_settings
+    from app.workflows.generator import get_llm_client
+    monkeypatch.setattr(get_settings(), "llm_api_key", "k")
+    c = get_llm_client()
+    assert c.timeout == 60 and c.max_retries == 1
