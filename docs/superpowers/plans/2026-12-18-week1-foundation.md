@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A signed-in user types a sentence, gets a validated workflow from Gemini Flash, sees it as boxes, and saves it as a versioned workflow.
+**Goal:** A signed-in user types a sentence, gets a validated workflow from a free OpenRouter model, sees it as boxes, and saves it as a versioned workflow.
 
 **Architecture:** A FastAPI service owns the data (Postgres) and the AI generator. A Next.js app handles sign-in with Auth.js, then calls the API with a short-lived HS256 JWT it signs server-side. No Kafka yet; that's Week 2.
 
@@ -20,7 +20,7 @@
 - A workflow has 2–10 steps. Step index 0 is the only trigger (`webhook` or `schedule`); action steps are indexes 1..9 and are referenced as `steps.N`.
 - Workflow definitions never contain secret values. Slack blocks reference a secret by name.
 - Generator prompt: 1–2000 characters.
-- LLM: Gemini via `google-genai`, model `gemini-3.8-flash` (setting `GEMINI_MODEL`). Changed from Claude on 2026-12-18: only a Gemini key is available. Task 6 code below shows the original Claude version.
+- LLM: OpenRouter (OpenAI SDK, base URL https://openrouter.ai/api/v1), default model `z-ai/glm-5.3:free` (setting `OPENROUTER_MODEL`). Changed from Claude → Gemini → OpenRouter on 2026-12-18 to match the keys the user has. Task 6 code below shows the original Claude version.
 - Another user's workflow returns **404**, never 403.
 - Every save of a workflow creates a new immutable version; versions start at 1.
 

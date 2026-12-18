@@ -2,7 +2,7 @@ import pytest
 
 import json
 
-from app.workflows.generator import GenerationFailed, GenerationResult, gemini_schema, generate_workflow
+from app.workflows.generator import GenerationFailed, GenerationResult, llm_schema, generate_workflow
 from app.workflows.schema import WorkflowDefinition
 from tests.conftest import FakeClient
 
@@ -16,14 +16,14 @@ FWD = GenerationResult(workflow=WorkflowDefinition(name="w", steps=[
 def test_returns_valid_workflow():
     fake = FakeClient([GOOD])
     assert generate_workflow("ping slack on webhook", fake).name == "w"
-    assert fake.calls[0]["model"] == "gemini-3.8-flash"
+    assert fake.calls[0]["model"] == "z-ai/glm-5.3:free"
 
 
 def test_retries_once_with_errors_then_succeeds():
     fake = FakeClient([FWD, GOOD])
     generate_workflow("x", fake)
     assert len(fake.calls) == 2
-    assert "refers to a step that hasn't run yet" in str(fake.calls[1]["contents"])
+    assert "refers to a step that hasn't run yet" in str(fake.calls[1]["messages"])
 
 
 def test_fails_after_second_invalid():
@@ -54,14 +54,14 @@ def test_empty_response_fails_cleanly():
         generate_workflow("x", FakeClient([None]))
 
 
-def test_schema_uses_only_gemini_safe_keywords():
-    text = json.dumps(gemini_schema())
+def test_schema_uses_only_widely_supported_keywords():
+    text = json.dumps(llm_schema())
     assert "oneOf" not in text and "discriminator" not in text and '"const"' not in text
     assert "anyOf" in text and '"enum": ["webhook"]' in text
 
 
 def test_missing_api_key_returns_503(client, auth_a, monkeypatch):
     from app.config import get_settings
-    monkeypatch.setattr(get_settings(), "gemini_api_key", None)
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", None)
     r = client.post("/workflows/generate", json={"prompt": "ping slack"}, headers=auth_a)
-    assert r.status_code == 503 and "GEMINI_API_KEY" in r.json()["detail"]
+    assert r.status_code == 503 and "OPENROUTER_API_KEY" in r.json()["detail"]

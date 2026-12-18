@@ -67,20 +67,21 @@ def auth_b():
 
 
 class FakeClient:
-    """Stands in for google.genai.Client: .models.generate_content returns queued results as JSON text."""
+    """Stands in for openai.OpenAI (pointed at OpenRouter): returns queued results as message content."""
 
     def __init__(self, results=None):
         self.results = list(results or [])
         self.calls = []
-        self.models = SimpleNamespace(generate_content=self._generate)
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     def queue(self, result):
         self.results.append(result)
 
-    def _generate(self, **kw):
+    def _create(self, **kw):
         self.calls.append(kw)
         r = self.results.pop(0)
-        return SimpleNamespace(text=None if r is None else r.model_dump_json())
+        content = None if r is None else r.model_dump_json()
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
 
 @pytest.fixture

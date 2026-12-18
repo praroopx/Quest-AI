@@ -45,7 +45,7 @@
 |---|---|---|
 | Webhook | Trigger | Each workflow gets a unique URL `POST /hooks/{token}` |
 | Schedule | Trigger | Cron expression, e.g. every day at 9am |
-| AI step | Action | Prompt template + the previous step's output → text or JSON (Gemini Flash) |
+| AI step | Action | Prompt template + the previous step's output → text or JSON (OpenRouter, free model) |
 | HTTP request | Action | Any public URL. **SSRF guard:** block private/link-local IPs, including `169.254.169.254`; check after DNS resolution |
 | Send email | Action | Via Resend (or SES), sent from the app's own domain. No user OAuth. **Recipients must be verified:** the user's own address plus up to 5 addresses they confirm by clicking an email link. Stops the app being used as a spam relay *(call made in review)* |
 | Slack message | Action | The user pastes a Slack *incoming webhook URL*. No OAuth |
@@ -130,7 +130,7 @@ Webhook / Scheduler ──► Kafka: run-requests ──► Workers (N)
 | 5 | AWS deploy, billing alarm, CI, k6 load test (e.g. 1,000 webhook runs/min) |
 | 6 | Polished landing page with a hero that plays the product, 3 demo templates, case study page |
 
-**Load test:** run it with `PROVIDERS=mock` (stub Gemini, Slack and email with realistic delays). Label the numbers "pipeline throughput, providers mocked". The real-provider quotas stay on for the public site.
+**Load test:** run it with `PROVIDERS=mock` (stub the LLM, Slack and email with realistic delays). Label the numbers "pipeline throughput, providers mocked". The real-provider quotas stay on for the public site.
 
 **If it runs over, cut in this order:** (1) ECS stretch, (2) schedule trigger, (3) HTTP block, (4) DLQ (keep retries). **Never cut:** Kafka + workers, live WebSocket logs with 2 gateways (2 containers, cheap, and the pub/sub proof), replay, AWS deploy, case study page.
 

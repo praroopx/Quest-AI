@@ -1,7 +1,7 @@
 from typing import Any
 
 from fastapi import HTTPException
-from google import genai
+from openai import OpenAI
 from pydantic import BaseModel
 
 from app.config import get_settings
@@ -49,17 +49,17 @@ class GenerationFailed(Exception):
         self.errors = errors
 
 
-def get_llm_client() -> genai.Client:
-    key = get_settings().gemini_api_key
+def get_llm_client() -> OpenAI:
+    key = get_settings().openrouter_api_key
     if not key:
-        raise HTTPException(503, "AI generation is unavailable: GEMINI_API_KEY is not set on the server.")
-    return genai.Client(api_key=key)
+        raise HTTPException(503, "AI generation is unavailable: OPENROUTER_API_KEY is not set on the server.")
+    return OpenAI(base_url="https://openrouter.ai/api/v1", api_key=key)
 
 
-def _gemini_safe(node: Any) -> Any:
-    """Gemini accepts a subset of JSON Schema: no oneOf/discriminator/const, so rewrite them."""
+def _portable(node: Any) -> Any:
+    """Many models accept only a subset of JSON Schema: no oneOf/discriminator/const, so rewrite them."""
     if isinstance(node, list):
-        return [_gemini_safe(n) for n in node]
+        return [_portable(n) for n in node]
     if not isinstance(node, dict):
         return node
     out = {}
@@ -69,46 +69,48 @@ def _gemini_safe(node: Any) -> Any:
         if key == "const":
             out["enum"] = [value]
         else:
-            out["anyOf" if key == "oneOf" else key] = _gemini_safe(value)
+            out["anyOf" if key == "oneOf" else key] = _portable(value)
     return out
 
 
-def gemini_schema() -> dict:
-    return _gemini_safe(GenerationResult.model_json_schema())
+def llm_schema() -> dict:
+    return _portable(GenerationResult.model_json_schema())
 
 
-def _ask(client, contents: list[dict]) -> GenerationResult:
-    response = client.models.generate_content(
-        model=get_settings().gemini_model,
-        contents=contents,
-        config={
-            "system_instruction": SYSTEM_PROMPT,
-            "response_mime_type": "application/json",
-            "response_json_schema": gemini_schema(),
+def _ask(client, messages: list[dict]) -> GenerationResult:
+    response = client.chat.completions.create(
+        model=get_settings().openrouter_model,
+        messages=[{"role": "system", "content": SYSTEM_PROMPT}, *messages],
+        response_format={
+            "type": "json_schema",
+            "json_schema": {"name": "generation_result", "strict": False, "schema": llm_schema()},
         },
+        # Only route to providers that honour response_format.
+        extra_body={"provider": {"require_parameters": True}},
     )
-    if not response.text:  # blocked by safety filters or empty
+    content = response.choices[0].message.content
+    if not content:
         raise GenerationFailed(["The model returned no workflow. Try rephrasing."])
     try:
-        return GenerationResult.model_validate_json(response.text)
+        return GenerationResult.model_validate_json(content)
     except ValueError as e:
         raise GenerationFailed([f"The model returned an invalid workflow: {e}"])
 
 
 def generate_workflow(prompt: str, client) -> WorkflowDefinition:
-    """Ask Gemini for a workflow; if it breaks our rules, show it the errors and ask once more."""
-    contents = [{"role": "user", "parts": [{"text": prompt}]}]
+    """Ask the model for a workflow; if it breaks our rules, show it the errors and ask once more."""
+    messages = [{"role": "user", "content": prompt}]
     errors: list[str] = []
     for _ in range(2):
-        result = _ask(client, contents)
+        result = _ask(client, messages)
         if result.workflow is None:
             raise UnsupportedRequest(result.unsupported_reason or "That automation isn't supported yet.")
         errors = validate_workflow(result.workflow)
         if not errors:
             return result.workflow
-        contents += [
-            {"role": "model", "parts": [{"text": result.model_dump_json()}]},
-            {"role": "user", "parts": [{"text": "That workflow has errors. Fix them and return the whole workflow again:\n- "
-                                                + "\n- ".join(errors)}]},
+        messages += [
+            {"role": "assistant", "content": result.model_dump_json()},
+            {"role": "user", "content": "That workflow has errors. Fix them and return the whole workflow again:\n- "
+                                        + "\n- ".join(errors)},
         ]
     raise GenerationFailed(errors)
