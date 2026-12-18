@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://quest:dev@localhost:5442/app_test")
 os.environ.setdefault("API_JWT_SECRET", "test-secret-test-secret-test-secret")
+os.environ["LLM_MODEL"] = "test-model"
 
 from app import models  # noqa: E402,F401  (registers tables)
 from app.db import Base, get_db, get_engine  # noqa: E402

@@ -16,7 +16,7 @@ FWD = GenerationResult(workflow=WorkflowDefinition(name="w", steps=[
 def test_returns_valid_workflow():
     fake = FakeClient([GOOD])
     assert generate_workflow("ping slack on webhook", fake).name == "w"
-    assert fake.calls[0]["model"] == "z-ai/glm-5.3:free"
+    assert fake.calls[0]["model"] == "test-model"
 
 
 def test_retries_once_with_errors_then_succeeds():
@@ -62,6 +62,20 @@ def test_schema_uses_only_widely_supported_keywords():
 
 def test_missing_api_key_returns_503(client, auth_a, monkeypatch):
     from app.config import get_settings
-    monkeypatch.setattr(get_settings(), "openrouter_api_key", None)
+    monkeypatch.setattr(get_settings(), "llm_api_key", None)
     r = client.post("/workflows/generate", json={"prompt": "ping slack"}, headers=auth_a)
-    assert r.status_code == 503 and "OPENROUTER_API_KEY" in r.json()["detail"]
+    assert r.status_code == 503 and "LLM_API_KEY" in r.json()["detail"]
+
+
+def test_openrouter_only_options_sent_only_to_openrouter(monkeypatch):
+    from app.config import get_settings
+    settings = get_settings()
+    monkeypatch.setattr(settings, "llm_base_url", "https://openrouter.ai/api/v1")
+    fake = FakeClient([GOOD])
+    generate_workflow("x", fake)
+    assert fake.calls[0]["extra_body"] == {"provider": {"require_parameters": True}}
+
+    monkeypatch.setattr(settings, "llm_base_url", "https://generativelanguage.googleapis.com/v1beta/openai/")
+    fake = FakeClient([GOOD])
+    generate_workflow("x", fake)
+    assert "extra_body" not in fake.calls[0]

@@ -45,7 +45,7 @@
 |---|---|---|
 | Webhook | Trigger | Each workflow gets a unique URL `POST /hooks/{token}` |
 | Schedule | Trigger | Cron expression, e.g. every day at 9am |
-| AI step | Action | Prompt template + the previous step's output → text or JSON (OpenRouter, free model) |
+| AI step | Action | Prompt template + the previous step's output → text or JSON (Gemini or OpenRouter, set in .env) |
 | HTTP request | Action | Any public URL. **SSRF guard:** block private/link-local IPs, including `169.254.169.254`; check after DNS resolution |
 | Send email | Action | Via Resend (or SES), sent from the app's own domain. No user OAuth. **Recipients must be verified:** the user's own address plus up to 5 addresses they confirm by clicking an email link. Stops the app being used as a spam relay *(call made in review)* |
 | Slack message | Action | The user pastes a Slack *incoming webhook URL*. No OAuth |

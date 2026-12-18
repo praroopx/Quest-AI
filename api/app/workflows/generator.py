@@ -50,10 +50,10 @@ class GenerationFailed(Exception):
 
 
 def get_llm_client() -> OpenAI:
-    key = get_settings().openrouter_api_key
-    if not key:
-        raise HTTPException(503, "AI generation is unavailable: OPENROUTER_API_KEY is not set on the server.")
-    return OpenAI(base_url="https://openrouter.ai/api/v1", api_key=key)
+    settings = get_settings()
+    if not settings.llm_api_key:
+        raise HTTPException(503, "AI generation is unavailable: LLM_API_KEY is not set on the server.")
+    return OpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key)
 
 
 def _portable(node: Any) -> Any:
@@ -78,15 +78,19 @@ def llm_schema() -> dict:
 
 
 def _ask(client, messages: list[dict]) -> GenerationResult:
+    settings = get_settings()
+    extra = {}
+    if "openrouter.ai" in settings.llm_base_url:
+        # Only route to OpenRouter providers that honour response_format.
+        extra["extra_body"] = {"provider": {"require_parameters": True}}
     response = client.chat.completions.create(
-        model=get_settings().openrouter_model,
+        model=settings.llm_model,
         messages=[{"role": "system", "content": SYSTEM_PROMPT}, *messages],
         response_format={
             "type": "json_schema",
             "json_schema": {"name": "generation_result", "strict": False, "schema": llm_schema()},
         },
-        # Only route to providers that honour response_format.
-        extra_body={"provider": {"require_parameters": True}},
+        **extra,
     )
     content = response.choices[0].message.content
     if not content:
