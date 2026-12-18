@@ -53,3 +53,13 @@ def client(db):
 def make_token(email, *, secret=None, exp_delta=timedelta(minutes=5), name=None):
     claims = {"email": email, "name": name, "exp": datetime.now(timezone.utc) + exp_delta}
     return jwt.encode(claims, secret or os.environ["API_JWT_SECRET"], algorithm="HS256")
+
+
+@pytest.fixture
+def auth_a():
+    return {"Authorization": f"Bearer {make_token('a@example.com')}"}
+
+
+@pytest.fixture
+def auth_b():
+    return {"Authorization": f"Bearer {make_token('b@example.com')}"}
