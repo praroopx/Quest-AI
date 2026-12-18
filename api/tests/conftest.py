@@ -1,4 +1,5 @@
 import os
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -63,3 +64,28 @@ def auth_a():
 @pytest.fixture
 def auth_b():
     return {"Authorization": f"Bearer {make_token('b@example.com')}"}
+
+
+class FakeClient:
+    """Stands in for anthropic.Anthropic: returns queued GenerationResults from .beta.messages.parse."""
+
+    def __init__(self, results=None):
+        self.results = list(results or [])
+        self.calls = []
+        self.beta = SimpleNamespace(messages=SimpleNamespace(parse=self._parse))
+
+    def queue(self, result):
+        self.results.append(result)
+
+    def _parse(self, **kw):
+        self.calls.append(kw)
+        return SimpleNamespace(parsed_output=self.results.pop(0), stop_reason="end_turn")
+
+
+@pytest.fixture
+def fake_claude(client):
+    from app.workflows.generator import get_anthropic_client
+
+    fake = FakeClient()
+    client.app.dependency_overrides[get_anthropic_client] = lambda: fake
+    return fake

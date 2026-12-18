@@ -1,13 +1,19 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
 from app.db import get_db
 from app.models import User, Workflow, WorkflowVersion
+from app.workflows.generator import (
+    GenerationFailed,
+    UnsupportedRequest,
+    generate_workflow,
+    get_anthropic_client,
+)
 from app.workflows.hashing import step_hashes
 from app.workflows.schema import WorkflowDefinition, validate_workflow
 
@@ -50,6 +56,21 @@ def create(body: WorkflowIn, user: User = Depends(get_current_user), db: Session
     db.add(wf)
     db.flush()
     return _save_version(db, wf, body.definition)
+
+
+class GenerateIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/generate")
+def generate(body: GenerateIn, user: User = Depends(get_current_user), client=Depends(get_anthropic_client)):
+    """Returns a draft definition; nothing is saved until the user POSTs it to /workflows."""
+    try:
+        return {"definition": generate_workflow(body.prompt, client).model_dump()}
+    except UnsupportedRequest as e:
+        raise HTTPException(422, e.reason)
+    except GenerationFailed as e:
+        raise HTTPException(502, e.errors)
 
 
 @router.get("")
